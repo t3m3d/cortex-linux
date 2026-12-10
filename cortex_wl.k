@@ -64,7 +64,16 @@ func _wlFind(b, n, iface) {
 }
 
 // ── file model (dirs-first, like cortex) ────────────────────────────────────
-func openFile(path) { shellRun("xdg-open '" + path + "' >/dev/null 2>&1 &") }
+func isKapp(path) {
+    if endsWith(path, ".kapp") == 1 { emit 1 }
+    let r = exec("test -f '" + path + "/.kapsule' && echo 1 || echo 0")
+    if trim(r) == "1" { emit 1 }
+    emit 0
+}
+func openKapp(path) { shellRun("klaunch run '" + path + "' >/dev/null 2>&1 &") }
+func openFile(path) {
+    if isKapp(path) == 1 { openKapp(path) } else { shellRun("xdg-open '" + path + "' >/dev/null 2>&1 &") }
+}
 func openTerm(cwd) { shellRun("cd '" + cwd + "' && setsid sh -c '${TERMINAL:-$(command -v ghostty kitty alacritty foot xterm 2>/dev/null | head -1)}' >/dev/null 2>&1 &") }
 func buildEntries(cwd, showHidden, sortMode) {
     let flag = "-1p"
@@ -659,8 +668,9 @@ func draw(px, W, H, font, cwd, ent, sel, scroll, folderBig, fileBig, docBig, dlB
 just run {
     let fd = wlConnect()
     if fd < 0 { print("connect failed")  exit(1) }
-    let REG=2  let COMP=3  let SHM=4  let WM=5  let SEAT=6  let KB=7  let PTR=8
-    let SURF=9  let XS=10  let TOP=11  let SYNCB=12
+    let REG=2  let SYNCB=3
+    let COMP=4  let SHM=5  let WM=6  let SEAT=7  let KB=8  let PTR=9
+    let SURF=10  let XS=11  let TOP=12
 
     wlGetRegistry(fd, REG)
     let rb = bufNew(8192)
@@ -753,12 +763,28 @@ just run {
                         if kc == 113 { if sel > 0 { sel -= 1 } }                            // Left
                         if kc == 116 { if sel + cols < countLines(ent) { sel += cols } }    // Down
                         if kc == 111 { if sel - cols >= 0 { sel -= cols } }                 // Up
-                        if kc == 36 {                                                       // Enter
-                            if entIsDir(ent, sel) {
-                                let nm = entName(ent, sel)
-                                if nm == ".." { cwd = parentDir(cwd) } else { cwd = joinDir(cwd, nm) }
+                        if kc == 36 && ctrlDown == 1 && entIsDir(ent, sel) {               // Ctrl+Enter: show bundle contents
+                            let bn = entName(ent, sel)
+                            if isKapp(joinDir(cwd, bn)) == 1 {
+                                cwd = joinDir(cwd, bn)
                                 allEnt = buildEntries(cwd, showHidden, sortMode)  ent = allEnt  sel = 0  scroll = 0  mode = 0  textBuf = ""  marked = ""
                                 wlSetTitle(fd, TOP, "cortex - " + basename(cwd))
+                            }
+                        }
+                        else if kc == 36 {                                                  // Enter: open app / folder
+                            if entIsDir(ent, sel) {
+                                let nm = entName(ent, sel)
+                                if nm == ".." {
+                                    cwd = parentDir(cwd)
+                                    allEnt = buildEntries(cwd, showHidden, sortMode)  ent = allEnt  sel = 0  scroll = 0  mode = 0  textBuf = ""  marked = ""
+                                    wlSetTitle(fd, TOP, "cortex - " + basename(cwd))
+                                } else if isKapp(joinDir(cwd, nm)) == 1 {
+                                    openKapp(joinDir(cwd, nm))
+                                } else {
+                                    cwd = joinDir(cwd, nm)
+                                    allEnt = buildEntries(cwd, showHidden, sortMode)  ent = allEnt  sel = 0  scroll = 0  mode = 0  textBuf = ""  marked = ""
+                                    wlSetTitle(fd, TOP, "cortex - " + basename(cwd))
+                                }
                             } else { openFile(joinDir(cwd, entName(ent, sel))) }
                         }
                         if kc == 22 { cwd = parentDir(cwd)  allEnt = buildEntries(cwd, showHidden, sortMode)  ent = allEnt  sel = 0  scroll = 0  mode = 0  textBuf = ""  marked = "" }  // Backspace
@@ -810,7 +836,7 @@ just run {
                             let mrow = (mouseY - menuY - 4) / 26
                             if mouseX >= menuX && mouseX < menuX + 188 && mrow >= 0 && mrow < 8 {
                                 let tn = entName(ent, menuTarget)
-                                if mrow == 0 { if entIsDir(ent, menuTarget) { if tn == ".." { cwd = parentDir(cwd) } else { cwd = joinDir(cwd, tn) }  allEnt = buildEntries(cwd, showHidden, sortMode)  ent = allEnt  sel = 0  scroll = 0  wlSetTitle(fd, TOP, "cortex - " + basename(cwd)) } else { openFile(joinDir(cwd, tn)) } }
+                                if mrow == 0 { if entIsDir(ent, menuTarget) { if tn == ".." { cwd = parentDir(cwd)  allEnt = buildEntries(cwd, showHidden, sortMode)  ent = allEnt  sel = 0  scroll = 0  wlSetTitle(fd, TOP, "cortex - " + basename(cwd)) } else if isKapp(joinDir(cwd, tn)) == 1 { openKapp(joinDir(cwd, tn)) } else { cwd = joinDir(cwd, tn)  allEnt = buildEntries(cwd, showHidden, sortMode)  ent = allEnt  sel = 0  scroll = 0  wlSetTitle(fd, TOP, "cortex - " + basename(cwd)) } } else { openFile(joinDir(cwd, tn)) } }
                                 if mrow == 1 { if tn != ".." { clipboard = joinDir(cwd, tn)  clipOp = "cut" } }
                                 if mrow == 2 { if tn != ".." { clipboard = joinDir(cwd, tn)  clipOp = "copy" } }
                                 if mrow == 3 { if clipboard != "" { if clipOp == "cut" { shellRun("mv --backup=numbered '" + clipboard + "' '" + cwd + "/' 2>/dev/null")  clipboard = "" } else { shellRun("cp -r --backup=numbered '" + clipboard + "' '" + cwd + "/' 2>/dev/null") }  allEnt = buildEntries(cwd, showHidden, sortMode)  ent = allEnt } }
