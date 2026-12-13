@@ -85,7 +85,30 @@ func openKapp(path) { shellRun("klaunch run '" + path + "' >/dev/null 2>&1 &") }
 func openFile(path) {
     if isKapp(path) == 1 { openKapp(path) } else { shellRun("xdg-open '" + path + "' >/dev/null 2>&1 &") }
 }
-func openTerm(cwd) { shellRun("cd '" + cwd + "' && setsid sh -c '${TERMINAL:-$(command -v ghostty kitty alacritty foot xterm 2>/dev/null | head -1)}' >/dev/null 2>&1 &") }
+// True when path is a .kapp bundle directory or anywhere beneath one
+// (any path segment ending in ".kapp"). Sealed rule: no shell may be
+// opened with its working directory inside a bundle.
+func inKappPath(path) {
+    let rest = path
+    let i = 0
+    while i < len(rest) {
+        if rest[i] == "/" {
+            let seg = substring(rest, 0, i)
+            if endsWith(seg, ".kapp") == 1 { emit 1 }
+            rest = substring(rest, i + 1, len(rest))
+            i = 0
+        } else { i = i + 1 }
+    }
+    if endsWith(rest, ".kapp") == 1 { emit 1 }
+    emit 0
+}
+func openTerm(fd, TOP, cwd) {
+    if inKappPath(cwd) == 1 {
+        wlSetTitle(fd, TOP, "cortex - terminal refused inside .kapp (sealed app)")
+        emit 0
+    }
+    shellRun("cd '" + cwd + "' && setsid sh -c '${TERMINAL:-$(command -v ghostty kitty alacritty foot xterm 2>/dev/null | head -1)}' >/dev/null 2>&1 &")
+}
 func buildEntries(cwd, showHidden, sortMode) {
     let flag = "-1p"
     if showHidden == 1 { flag = flag + "A" }
@@ -807,7 +830,7 @@ just run {
                         if kc == 22 { cwd = parentDir(cwd)  allEnt = buildEntries(cwd, showHidden, sortMode)  ent = allEnt  sel = 0  scroll = 0  mode = 0  textBuf = ""  marked = "" }  // Backspace
                         if kc == 9 { running = 0 }                                          // Esc
                         if kc == 43 && ctrlDown == 1 { showHidden = 1 - showHidden  allEnt = buildEntries(cwd, showHidden, sortMode)  ent = allEnt  sel = 0  scroll = 0  mode = 0  textBuf = ""  marked = "" }  // Ctrl+H hidden
-                        if kc == 70 { openTerm(cwd) }                                        // F4 terminal
+                        if kc == 70 { openTerm(fd, TOP, cwd) }                                        // F4 terminal (refused inside .kapp)
                         if kc == 71 { allEnt = buildEntries(cwd, showHidden, sortMode)  ent = allEnt }                  // F5 refresh
                         if kc == 110 && altDown == 1 { cwd = homeDir()  allEnt = buildEntries(cwd, showHidden, sortMode)  ent = allEnt  sel = 0  scroll = 0  mode = 0  textBuf = ""  marked = ""  wlSetTitle(fd, TOP, "cortex - " + basename(cwd)) }  // Alt+Home
                         if kc == 54 && ctrlDown == 1 { if entName(ent, sel) != ".." { clipboard = joinDir(cwd, entName(ent, sel))  clipOp = "copy" } }  // Ctrl+C
@@ -860,7 +883,7 @@ just run {
                                 if mrow == 4 { if tn != ".." { sel = menuTarget  mode = 1  textBuf = tn } }
                                 if mrow == 5 { if tn != ".." { shellRun("gio trash '" + joinDir(cwd, tn) + "' 2>/dev/null || trash-put '" + joinDir(cwd, tn) + "' 2>/dev/null")  allEnt = buildEntries(cwd, showHidden, sortMode)  ent = allEnt } }
                                 if mrow == 6 { shellRun("mkdir -p '" + cwd + "/New Folder'")  allEnt = buildEntries(cwd, showHidden, sortMode)  ent = allEnt }
-                                if mrow == 7 { openTerm(cwd) }
+                                if mrow == 7 { openTerm(fd, TOP, cwd) }
                             }
                             menuOpen = 0  dirty = 1
                         } else {

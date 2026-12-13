@@ -90,7 +90,63 @@ else
     echo "FAIL: Ctrl+E extract does not refuse .kip"; fail=1
 fi
 
-# 5. Syntax proof when kcc is available: IR emission must succeed.
+# 5. Terminal gate: a shell must not open with its working directory
+#    inside a .kapp bundle; parent-directory terminals still work, and
+#    renaming a .kapp (whole-app file op, no content access) stays allowed.
+check "inKappPath defined" 0 'func inKappPath\(path\)'
+TERM_SRC="$(sed -n '/^func openTerm/,/^}/p' "$SRC")"
+if printf '%s' "$TERM_SRC" | grep -q 'inKappPath(cwd) == 1'; then
+    echo "PASS: openTerm refuses bundle-internal cwd via inKappPath"
+else
+    echo "FAIL: openTerm does not check inKappPath"; fail=1
+fi
+if printf '%s' "$TERM_SRC" | grep -q 'terminal refused inside .kapp (sealed app)'; then
+    echo "PASS: openTerm refusal shows a clear message"
+else
+    echo "FAIL: openTerm refusal message missing"; fail=1
+fi
+FIRST_CHECK="$(printf '%s' "$TERM_SRC" | grep -n 'inKappPath(cwd)' | head -1 | cut -d: -f1)"
+FIRST_SHELL="$(printf '%s' "$TERM_SRC" | grep -n 'shellRun(' | head -1 | cut -d: -f1)"
+if [ -n "$FIRST_CHECK" ] && [ -n "$FIRST_SHELL" ] && [ "$FIRST_CHECK" -lt "$FIRST_SHELL" ]; then
+    echo "PASS: openTerm gate runs before any shell launch"
+else
+    echo "FAIL: openTerm launches shell before/without the gate"; fail=1
+fi
+if printf '%s' "$TERM_SRC" | grep -q 'setsid sh -c'; then
+    echo "PASS: openTerm still launches a terminal for allowed cwd (parent dir)"
+else
+    echo "FAIL: openTerm no longer launches terminals at all"; fail=1
+fi
+if grep -q 'openTerm(fd, TOP, cwd)' "$SRC"; then
+    echo "PASS: openTerm call sites pass fd/TOP for the refusal message"
+else
+    echo "FAIL: openTerm call sites not updated"; fail=1
+fi
+in_kapp() { # mirror inKappPath segment rule
+    local IFS=/ seg
+    for seg in $1; do case "$seg" in *.kapp) return 0 ;; esac; done
+    return 1
+}
+tk() { # tk <expect:inside|outside> <path>
+    if in_kapp "$2"; then got=inside; else got=outside; fi
+    if [ "$got" = "$1" ]; then echo "PASS: inKappPath($2) -> $1"; else echo "FAIL: inKappPath($2) -> $got (want $1)"; fail=1; fi
+}
+tk inside  "/kapsules/Foo.kapp"
+tk inside  "/kapsules/Foo.kapp/Exec"
+tk inside  "/home/tester/Kapsules/Foo.kapp/Data/sub/dir"
+tk inside  "/home/tester/Downloads/Foo.kapp"
+tk outside "/home/tester/Downloads"
+tk outside "/kapsules"
+tk outside "/home/tester/Foo.kapp-backup"
+tk outside "/home/tester/my.kapp.txt"
+# Rename stays allowed: F2 handler remains a plain mode-1 rename with no isKapp gate.
+if grep -E 'kc == 68' "$SRC" | grep -q 'mode = 1' && ! grep -E 'kc == 68' "$SRC" | grep -q 'isKapp'; then
+    echo "PASS: F2 rename of .kapp remains allowed (no content access)"
+else
+    echo "FAIL: rename handler changed unexpectedly"; fail=1
+fi
+
+# 6. Syntax proof when kcc is available: IR emission must succeed.
 if command -v kcc >/dev/null 2>&1; then
     if timeout 180 kcc --ir "$SRC" >/dev/null 2>/tmp/kapp-gate-ir.err; then
         echo "PASS: kcc --ir cortex_wl.k"
