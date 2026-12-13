@@ -67,7 +67,30 @@ t uninstalled "/kapsules"
 t uninstalled "$H/Kapsules-backup/Foo.kapp"
 t uninstalled "relative/Foo.kapp"
 
-# 4. Syntax proof when kcc is available: IR emission must succeed.
+# 4. Sealed-rule action gates: duplicate/compress/extract/paste refuse
+#    .kapp selections (extract also refuses .kip installers), so bundle
+#    contents cannot be copied or archived out of the inspection path.
+gate_line() { # gate_line <label> <keycode-pattern> <required-substring>
+    local line
+    line="$(grep -E "$2" "$SRC" | head -1)"
+    if printf '%s' "$line" | grep -qF "$3"; then
+        echo "PASS: $1 gated on isKapp"
+    else
+        echo "FAIL: $1 not gated ($3 missing in: $line)"; fail=1
+    fi
+}
+gate_line "Ctrl+Shift+R duplicate" 'kc == 27 && ctrlDown == 1 && shiftDown == 1' 'isKapp(joinDir(cwd, entName(ent, sel))) == 0'
+gate_line "Ctrl+Shift+Z compress" 'kc == 52 && ctrlDown == 1 && shiftDown == 1' 'isKapp(joinDir(cwd, entName(ent, sel))) == 0'
+gate_line "Ctrl+E extract" 'kc == 26 && ctrlDown == 1' 'isKapp(joinDir(cwd, entName(ent, sel))) == 0'
+gate_line "Ctrl+V paste (keyboard)" 'kc == 55 && ctrlDown == 1' 'isKapp(clipboard) == 0'
+gate_line "menu paste (mrow==3)" 'mrow == 3' 'isKapp(clipboard) == 0'
+if grep -E 'kc == 26 && ctrlDown == 1' "$SRC" | head -1 | grep -qF 'endsWith(entName(ent, sel), ".kip") == 0'; then
+    echo "PASS: Ctrl+E extract also refuses .kip installers"
+else
+    echo "FAIL: Ctrl+E extract does not refuse .kip"; fail=1
+fi
+
+# 5. Syntax proof when kcc is available: IR emission must succeed.
 if command -v kcc >/dev/null 2>&1; then
     if timeout 180 kcc --ir "$SRC" >/dev/null 2>/tmp/kapp-gate-ir.err; then
         echo "PASS: kcc --ir cortex_wl.k"
