@@ -927,7 +927,10 @@ just run {
                             if ccol >= 0 && ccol < cols && idx >= 0 && idx < countLines(ent) {
                                 if idx == sel && entIsDir(ent, idx) {
                                     let nm = entName(ent, idx)
-                                    if nm == ".." { cwd = parentDir(cwd) } else { cwd = joinDir(cwd, nm) }
+                                    if nm == ".." { cwd = parentDir(cwd) }
+                                    else if isKapp(joinDir(cwd, nm)) == 1 {
+                                        if isInstalledKapp(joinDir(cwd, nm)) == 1 { cwd = joinDir(cwd, nm) } else { openKapp(joinDir(cwd, nm)) }
+                                    } else { cwd = joinDir(cwd, nm) }
                                     allEnt = buildEntries(cwd, showHidden, sortMode)  ent = allEnt  sel = 0  scroll = 0  mode = 0  textBuf = ""  marked = ""
                                     wlSetTitle(fd, TOP, "cortex - " + basename(cwd))
                                 } else { sel = idx }

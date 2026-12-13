@@ -146,7 +146,22 @@ else
     echo "FAIL: rename handler changed unexpectedly"; fail=1
 fi
 
-# 6. Syntax proof when kcc is available: IR emission must succeed.
+# 6. Mouse descend gate: re-clicking a selected dir (idx == sel) must
+#    apply the same installed-only rule as Ctrl+Enter, never descend
+#    into an uninstalled .kapp.
+MOUSE_BLOCK="$(sed -n '/if idx == sel && entIsDir(ent, idx)/,/sel = idx/p' "$SRC" | head -12)"
+if printf '%s' "$MOUSE_BLOCK" | grep -q 'isInstalledKapp(joinDir(cwd, nm)) == 1'; then
+    echo "PASS: mouse descend gates on isInstalledKapp"
+else
+    echo "FAIL: mouse descend (idx==sel) not gated"; fail=1
+fi
+if printf '%s' "$MOUSE_BLOCK" | grep -q 'openKapp(joinDir(cwd, nm))'; then
+    echo "PASS: mouse descend routes uninstalled .kapp to openKapp"
+else
+    echo "FAIL: mouse descend uninstalled route missing"; fail=1
+fi
+
+# 7. Syntax proof when kcc is available: IR emission must succeed.
 if command -v kcc >/dev/null 2>&1; then
     if timeout 180 kcc --ir "$SRC" >/dev/null 2>/tmp/kapp-gate-ir.err; then
         echo "PASS: kcc --ir cortex_wl.k"
