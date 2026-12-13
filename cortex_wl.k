@@ -70,6 +70,17 @@ func isKapp(path) {
     if trim(r) == "1" { emit 1 }
     emit 0
 }
+// Sealed rule: a .kapp is always an app. Its contents may be browsed only
+// here in Cortex, and only for the installed copy. Installed roots mirror
+// kapp.k's kappIsInstalledPath: /kapsules (system), ~/Kapsules (user),
+// ~/.kapsules (legacy).
+func isInstalledKapp(path) {
+    if startsWith(path, "/kapsules/") == 1 { emit 1 }
+    let home = homeDir()
+    if startsWith(path, home + "/Kapsules/") == 1 { emit 1 }
+    if startsWith(path, home + "/.kapsules/") == 1 { emit 1 }
+    emit 0
+}
 func openKapp(path) { shellRun("klaunch run '" + path + "' >/dev/null 2>&1 &") }
 func openFile(path) {
     if isKapp(path) == 1 { openKapp(path) } else { shellRun("xdg-open '" + path + "' >/dev/null 2>&1 &") }
@@ -763,12 +774,18 @@ just run {
                         if kc == 113 { if sel > 0 { sel -= 1 } }                            // Left
                         if kc == 116 { if sel + cols < countLines(ent) { sel += cols } }    // Down
                         if kc == 111 { if sel - cols >= 0 { sel -= cols } }                 // Up
-                        if kc == 36 && ctrlDown == 1 && entIsDir(ent, sel) {               // Ctrl+Enter: show bundle contents
+                        if kc == 36 && ctrlDown == 1 && entIsDir(ent, sel) {               // Ctrl+Enter: show bundle contents (installed .kapp only)
                             let bn = entName(ent, sel)
                             if isKapp(joinDir(cwd, bn)) == 1 {
-                                cwd = joinDir(cwd, bn)
-                                allEnt = buildEntries(cwd, showHidden, sortMode)  ent = allEnt  sel = 0  scroll = 0  mode = 0  textBuf = ""  marked = ""
-                                wlSetTitle(fd, TOP, "cortex - " + basename(cwd))
+                                if isInstalledKapp(joinDir(cwd, bn)) == 1 {
+                                    cwd = joinDir(cwd, bn)
+                                    allEnt = buildEntries(cwd, showHidden, sortMode)  ent = allEnt  sel = 0  scroll = 0  mode = 0  textBuf = ""  marked = ""
+                                    wlSetTitle(fd, TOP, "cortex - " + basename(cwd))
+                                } else {
+                                    // Uninstalled .kapp: never descend into its contents.
+                                    // Route to the normal install/open behavior.
+                                    openKapp(joinDir(cwd, bn))
+                                }
                             }
                         }
                         else if kc == 36 {                                                  // Enter: open app / folder
