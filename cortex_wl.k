@@ -109,6 +109,45 @@ func openTerm(fd, TOP, cwd) {
     }
     shellRun("cd '" + cwd + "' && setsid sh -c '${TERMINAL:-$(command -v ghostty kitty alacritty foot xterm 2>/dev/null | head -1)}' >/dev/null 2>&1 &")
 }
+// Prefix of path through the first ".kapp" segment (the bundle root),
+// or "" when path is not inside a bundle.
+func bundleRootOf(path) {
+    let rest = path
+    let pre = ""
+    let i = 0
+    while i < len(rest) {
+        if rest[i] == "/" {
+            let seg = substring(rest, 0, i)
+            if endsWith(seg, ".kapp") == 1 { emit pre + seg }
+            pre = pre + seg + "/"
+            rest = substring(rest, i + 1, len(rest))
+            i = 0
+        } else { i = i + 1 }
+    }
+    if endsWith(rest, ".kapp") == 1 { emit pre + rest }
+    emit ""
+}
+// Developer inspector (Cortex-only): for an installed .kapp bundle,
+// returns entry lines built verbatim from `klaunch info` (manifest
+// fields + signature verdict). Refuses (title message, "") otherwise:
+// uninstalled bundles and non-bundle paths never reach the inspector.
+func inspectBundle(fd, TOP, cwd) {
+    let root = bundleRootOf(cwd)
+    if root == "" || isInstalledKapp(root) == 0 {
+        wlSetTitle(fd, TOP, "cortex - inspector: installed bundles only")
+        emit ""
+    }
+    let info = exec("klaunch info '" + root + "' 2>&1")
+    let out = ""
+    let li = 0
+    while li < lineCount(info) {
+        let line = getLine(info, li)
+        if len(trim(line)) > 0 { out = out + "f " + line + "\n" }
+        li = li + 1
+    }
+    wlSetTitle(fd, TOP, "cortex - inspect " + basename(root))
+    emit out
+}
 func buildEntries(cwd, showHidden, sortMode) {
     let flag = "-1p"
     if showHidden == 1 { flag = flag + "A" }
@@ -187,7 +226,7 @@ func plLabel(s) { emit _fld(s, 0) }
 func plPath(s)  { emit _fld(s, 1) }
 func plKind(s)  { let k = _fld(s, 2)  if k == "" { emit "folder" }  emit k }
 func PLY()      { emit HDRH() + 36 }   // first place row y
-func menuItems() { emit "Open\nCut\nCopy\nPaste\nRename\nMove to Trash\nNew Folder\nOpen Terminal" }
+func menuItems() { emit "Open\nCut\nCopy\nPaste\nRename\nMove to Trash\nNew Folder\nOpen Terminal\nInspect Bundle" }
 func entIsDir(e, r) { emit nthLine(e, r)[0] == "d" }
 func entName(e, r)  { let l = nthLine(e, r)  emit substring(l, 2, len(l)) }
 func containsCI(s, q) {
@@ -832,6 +871,7 @@ just run {
                         if kc == 43 && ctrlDown == 1 { showHidden = 1 - showHidden  allEnt = buildEntries(cwd, showHidden, sortMode)  ent = allEnt  sel = 0  scroll = 0  mode = 0  textBuf = ""  marked = "" }  // Ctrl+H hidden
                         if kc == 70 { openTerm(fd, TOP, cwd) }                                        // F4 terminal (refused inside .kapp)
                         if kc == 71 { allEnt = buildEntries(cwd, showHidden, sortMode)  ent = allEnt }                  // F5 refresh
+                        if kc == 72 { let insp = inspectBundle(fd, TOP, cwd)  if len(insp) > 0 { ent = insp  sel = 0  scroll = 0 } }  // F6 inspect (installed .kapp only)
                         if kc == 110 && altDown == 1 { cwd = homeDir()  allEnt = buildEntries(cwd, showHidden, sortMode)  ent = allEnt  sel = 0  scroll = 0  mode = 0  textBuf = ""  marked = ""  wlSetTitle(fd, TOP, "cortex - " + basename(cwd)) }  // Alt+Home
                         if kc == 54 && ctrlDown == 1 { if entName(ent, sel) != ".." { clipboard = joinDir(cwd, entName(ent, sel))  clipOp = "copy" } }  // Ctrl+C
                         if kc == 53 && ctrlDown == 1 { if entName(ent, sel) != ".." { clipboard = joinDir(cwd, entName(ent, sel))  clipOp = "cut" } }   // Ctrl+X
@@ -874,7 +914,7 @@ just run {
                     if wlU32(eb, off + 16) == 272 && wlU32(eb, off + 20) == 1 {
                         if menuOpen == 1 {
                             let mrow = (mouseY - menuY - 4) / 26
-                            if mouseX >= menuX && mouseX < menuX + 188 && mrow >= 0 && mrow < 8 {
+                            if mouseX >= menuX && mouseX < menuX + 188 && mrow >= 0 && mrow < 9 {
                                 let tn = entName(ent, menuTarget)
                                 if mrow == 0 { if entIsDir(ent, menuTarget) { if tn == ".." { cwd = parentDir(cwd)  allEnt = buildEntries(cwd, showHidden, sortMode)  ent = allEnt  sel = 0  scroll = 0  wlSetTitle(fd, TOP, "cortex - " + basename(cwd)) } else if isKapp(joinDir(cwd, tn)) == 1 { openKapp(joinDir(cwd, tn)) } else { cwd = joinDir(cwd, tn)  allEnt = buildEntries(cwd, showHidden, sortMode)  ent = allEnt  sel = 0  scroll = 0  wlSetTitle(fd, TOP, "cortex - " + basename(cwd)) } } else { openFile(joinDir(cwd, tn)) } }
                                 if mrow == 1 { if tn != ".." { clipboard = joinDir(cwd, tn)  clipOp = "cut" } }
@@ -884,6 +924,7 @@ just run {
                                 if mrow == 5 { if tn != ".." { shellRun("gio trash '" + joinDir(cwd, tn) + "' 2>/dev/null || trash-put '" + joinDir(cwd, tn) + "' 2>/dev/null")  allEnt = buildEntries(cwd, showHidden, sortMode)  ent = allEnt } }
                                 if mrow == 6 { shellRun("mkdir -p '" + cwd + "/New Folder'")  allEnt = buildEntries(cwd, showHidden, sortMode)  ent = allEnt }
                                 if mrow == 7 { openTerm(fd, TOP, cwd) }
+                                if mrow == 8 { let insp = inspectBundle(fd, TOP, cwd)  if len(insp) > 0 { ent = insp  sel = 0  scroll = 0 } }
                             }
                             menuOpen = 0  dirty = 1
                         } else {
@@ -949,7 +990,7 @@ just run {
                         }
                         menuOpen = 1  menuX = mouseX  menuY = mouseY
                         if menuX + 188 > W { menuX = W - 192 }
-                        if menuY + 224 > H { menuY = H - 224 }
+                        if menuY + 250 > H { menuY = H - 250 }
                         dirty = 1
                     }
                 }

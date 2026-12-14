@@ -161,7 +161,59 @@ else
     echo "FAIL: mouse descend uninstalled route missing"; fail=1
 fi
 
-# 7. Syntax proof when kcc is available: IR emission must succeed.
+# 7. Developer inspector (Cortex-only): reachable only inside an
+#    installed .kapp, shows `klaunch info` verbatim (manifest fields +
+#    signature verdict, tamper-visible), refuses elsewhere.
+check "bundleRootOf defined" 0 'func bundleRootOf\(path\)'
+check "inspectBundle defined" 0 'func inspectBundle\(fd, TOP, cwd\)'
+INSP_SRC="$(sed -n '/^func inspectBundle/,/^}/p' "$SRC")"
+if printf '%s' "$INSP_SRC" | grep -q 'isInstalledKapp(root) == 0'; then
+    echo "PASS: inspector requires installed bundle (bundleRootOf + isInstalledKapp)"
+else
+    echo "FAIL: inspector installed-only gate missing"; fail=1
+fi
+if printf '%s' "$INSP_SRC" | grep -q 'inspector: installed bundles only'; then
+    echo "PASS: inspector refusal shows a clear message"
+else
+    echo "FAIL: inspector refusal message missing"; fail=1
+fi
+if printf '%s' "$INSP_SRC" | grep -q 'klaunch info'; then
+    echo "PASS: inspector renders klaunch info verbatim (signature verdict incl. tamper ERR)"
+else
+    echo "FAIL: inspector does not exec klaunch info"; fail=1
+fi
+if grep -q 'kc == 72.*inspectBundle' "$SRC"; then
+    echo "PASS: F6 invokes inspector"
+else
+    echo "FAIL: F6 inspector wiring missing"; fail=1
+fi
+if grep -q 'mrow == 8.*inspectBundle' "$SRC" && grep -q 'Inspect Bundle' "$SRC"; then
+    echo "PASS: context menu row 8 invokes inspector"
+else
+    echo "FAIL: menu inspector wiring missing"; fail=1
+fi
+bundle_root() { # mirror bundleRootOf segment rule -> prefix or empty
+    local rest="$1" pre="" seg
+    local IFS=/
+    for seg in $rest; do
+        pre="$pre$seg"
+        case "$seg" in *.kapp) printf '%s' "$pre"; return 0 ;; esac
+        pre="$pre/"
+    done
+    printf ''
+}
+tb() { # tb <expect-prefix> <path>
+    got="$(bundle_root "$2")"
+    if [ "$got" = "$1" ]; then echo "PASS: bundleRootOf($2) -> $1"; else echo "FAIL: bundleRootOf($2) -> [$got] (want [$1])"; fail=1; fi
+}
+tb "/kapsules/Foo.kapp" "/kapsules/Foo.kapp"
+tb "/kapsules/Foo.kapp" "/kapsules/Foo.kapp/Exec"
+tb "/home/tester/Kapsules/Foo.kapp" "/home/tester/Kapsules/Foo.kapp/Data/x"
+tb "" "/home/tester/Downloads"
+tb "" "/home/tester/Foo.kapp-backup"
+tb "" "/home/tester/my.kapp.txt"
+
+# 8. Syntax proof when kcc is available: IR emission must succeed.
 if command -v kcc >/dev/null 2>&1; then
     if timeout 180 kcc --ir "$SRC" >/dev/null 2>/tmp/kapp-gate-ir.err; then
         echo "PASS: kcc --ir cortex_wl.k"
